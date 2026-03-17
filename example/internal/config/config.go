@@ -20,6 +20,7 @@ type KafkaConfig struct {
 	RetryBackoffMs int      `yaml:"retry_backoff_ms" env-default:"1000"`
 	BatchTimeoutMs int      `yaml:"batch_timeout_ms" env-default:"100"`
 	Compression    string   `yaml:"compression" env-default:"gzip"`
+	GroupId        string   `yaml:"group_id" env-required:"true"`
 }
 
 type AppConfig struct {

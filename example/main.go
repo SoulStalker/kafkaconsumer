@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -14,9 +17,15 @@ import (
 
 // MessageEvent — твоё доменное событие. Consumer типизирован под него.
 type MessageEvent struct {
-	ChatID  string `json:"chat_id"`
-	Command string `json:"command"`
-	Content []byte `json:"content"`
+	ChatID  int             `json:"chat_id"`
+	Command string          `json:"command"`
+	Content json.RawMessage `json:"content"`
+}
+
+type TotalContent struct {
+	SumByChecks float64 `json:"sum_by_checks"`
+	ChecksCount int     `json:"checks_count"`
+	State       string  `json:"state"`
 }
 
 func main() {
@@ -27,7 +36,7 @@ func main() {
 	c, err := kafkaconsumer.New[MessageEvent](
 		kafkaconsumer.WithBrokers(cfg.Kafka.Brokers...),
 		kafkaconsumer.WithTopic(cfg.Kafka.Topic),
-		kafkaconsumer.WithGroupID("csi_service"),
+		kafkaconsumer.WithGroupID(cfg.Kafka.GroupId),
 		kafkaconsumer.WithLogger(logger),
 		kafkaconsumer.WithRetryBackoff(5*time.Second),
 	)
@@ -45,11 +54,26 @@ func main() {
 	// Хендлер — чистая бизнес-логика, без Kafka-деталей
 	handler := func(ctx context.Context, msg MessageEvent) error {
 		logger.Info("processing message",
-			slog.String("chat_id", msg.ChatID),
+			slog.String("chat_id", strconv.Itoa(msg.ChatID)),
 			slog.String("command", msg.Command),
-			slog.String("content", string(msg.Content)),
 		)
-		// ... вызов сервисов
+		switch msg.Command {
+		case "TOTAL":
+			var content TotalContent
+			if err := json.Unmarshal(msg.Content, &content); err != nil {
+				return err
+			}
+			fmt.Printf("[chat_id=%d] TOTAL: сумма=%.2f, чеков=%d, состояние=%s\n",
+				msg.ChatID, content.SumByChecks, content.ChecksCount, content.State)
+		case "UNCLOSED":
+			var content map[string][]int
+			if err := json.Unmarshal(msg.Content, &content); err != nil {
+				return err
+			}
+			fmt.Printf("[chat_id=%d] UNCLOSED: %d позиций\n", msg.ChatID, len(content))
+		default:
+			logger.Warn("unknown command", slog.String("command", msg.Command))
+		}
 		return nil
 	}
 
